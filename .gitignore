@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Created by the app while it runs
+uploads/
+cracks/
+screenshots/
+screenshot*.jpg
+
+# Videos and editor / OS files
+*.mp4
+*.avi
+*.mov
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

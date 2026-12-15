@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Track Crack Detection</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an inspection tool used by engineers
+   IDEA a railway timetable board: black header band, signal-red rule, strict left edge, signals for verdicts
+   PICTURE the live result drawn large (photo + edge map, or the video stream); empty state is a drawn track in perspective
+   COLOUR white ground, black ink, signal red for cracks and accents, signal green for pass, one grey
+   TYPE Archivo expanded 800 + Archivo
+   LAYOUT laptop: header with title left and tabs right; stage (1fr) beside a 360px panel. phone: title, tabs, stage, panel */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121212);--ink:light-dark(#111111,#f2f2f2);--muted:light-dark(#5a5a5a,#a9a9a9);--rule:light-dark(#dadada,#303030);--soft:light-dark(#f4f4f4,#1b1b1b);--head:light-dark(#0e0e0e,#000000);--red:#e4002b;--green:light-dark(#00875a,#1d9e6c);--ground:light-dark(#efefef,#1a1a1a);--ballast:light-dark(#cbc8c3,#3a3937);--stone:light-dark(#9e9a94,#5a5753);--sleeper:light-dark(#4f453e,#5d524a);--sleeper-top:light-dark(#71655b,#7d7065);--rail:light-dark(#646b75,#7f8791);--rail-top:light-dark(#e2e6eb,#c7ccd2)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Archivo",system-ui,"Segoe UI",sans-serif;overflow-x:clip}
+img{max-width:100%}
+button{font:inherit}
+[hidden]{display:none !important}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+.head{background:var(--head);color:#fff;border-top:6px solid var(--red);border-bottom:1px solid var(--rule)}
+.head .wrap{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:20px 32px;padding-top:clamp(24px,3.5vw,44px);padding-bottom:clamp(20px,3vw,32px)}
+h1{margin:0;font-size:clamp(32px,4.6vw,50px);font-weight:800;font-stretch:112%;line-height:1.05;letter-spacing:-.02em}
+.head p{margin:10px 0 0;color:#c9c9c9;max-width:52ch}
+.tabs{display:flex;gap:8px}
+.tabs button{min-height:44px;padding:0 20px;border:2px solid #fff;background:transparent;color:#fff;border-radius:3px;font-weight:700;cursor:pointer}
+.tabs button:hover{background:#262626}
+.tabs button[aria-selected=true]{background:#fff;color:#0e0e0e}
+main{padding-top:28px;padding-bottom:48px}
+.view{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:24px;align-items:start}
+.stage,.panel{border:1px solid var(--rule);border-radius:4px;background:var(--bg)}
+.stage{overflow:hidden;transition:outline-color .15s;outline:3px dashed transparent;outline-offset:-3px}
+.stage.over{outline-color:var(--red)}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--rule)}
+.bar strong{display:block;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar small{color:var(--muted);font-size:13px}
+.art{display:block;width:100%;height:280px}
+.prompt{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:22px 20px 24px}
+.prompt h2{margin:0;font-size:24px;font-weight:800;font-stretch:108%;letter-spacing:-.01em;line-height:1.15}
+.prompt p{margin:4px 0 0;color:var(--muted)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border:2px solid var(--ink);background:var(--ink);color:var(--bg);border-radius:3px;font-weight:700;cursor:pointer;white-space:nowrap;text-decoration:none}
+.btn:hover{background:color-mix(in srgb,var(--ink) 82%,var(--bg))}
+.btn.ghost{background:transparent;color:var(--ink)}
+.btn.ghost:hover{background:var(--soft)}
+.btn.red{background:var(--red);border-color:var(--red);color:#fff}
+.btn.red:hover{background:#c70026}
+.btn.sm{min-height:36px;padding:0 12px;font-size:14px}
+.btn:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:16px}
+figure{margin:0}
+.frame{position:relative;background:var(--soft);border-radius:3px;overflow:hidden;min-height:180px;display:grid;place-items:center}
+.frame.dark{background:#000;color:#bbb}
+.frame img{display:block;width:100%;height:auto}
+.frame .wait{position:absolute;font-size:14px;display:none}
+figcaption{margin-top:8px;font-size:14px;color:var(--muted)}
+figcaption b{color:var(--ink)}
+.scan{position:absolute;left:0;right:0;top:0;height:3px;background:var(--red);box-shadow:0 0 0 1px rgba(228,0,43,.25);display:none}
+.busy .scan{display:block;animation:scan 1.4s ease-in-out infinite alternate}
+.busy .wait{display:block}
+.busy .frame img{opacity:.55}
+@keyframes scan{from{top:0}to{top:calc(100% - 3px)}}
+@media (prefers-reduced-motion:reduce){.busy .scan{animation:none;top:50%}}
+.note{margin:0;padding:0 16px 16px;font-size:14px;color:var(--muted)}
+.err{margin:0;padding:12px 16px;background:color-mix(in srgb,var(--red) 10%,var(--bg));border-top:2px solid var(--red);color:var(--ink);font-size:15px}
+.panel{display:flex;flex-direction:column}
+.panel>section{padding:18px 20px;border-top:1px solid var(--rule)}
+.panel>section:first-child{border-top:0}
+.panel h2{margin:0 0 10px;font-size:15px;font-weight:700}
+.signal{display:flex;align-items:center;gap:16px;padding:20px;border-radius:4px 4px 0 0;background:var(--soft);color:var(--ink)}
+.signal small{display:block;font-size:13px;opacity:.8}
+.signal strong{display:block;font-size:30px;font-weight:800;font-stretch:112%;line-height:1.05;letter-spacing:-.02em}
+.lamp{flex:none;width:34px;height:34px;border-radius:50%;background:var(--rule);border:5px solid color-mix(in srgb,var(--ink) 18%,transparent)}
+.signal[data-state=bad]{background:var(--red);color:#fff}
+.signal[data-state=bad] .lamp{background:#fff;border-color:rgba(255,255,255,.35)}
+.signal[data-state=good]{background:var(--green);color:#fff}
+.signal[data-state=good] .lamp{background:#fff;border-color:rgba(255,255,255,.35)}
+.signal[data-state=busy],.signal[data-state=live]{background:var(--ink);color:var(--bg)}
+.signal[data-state=busy] .lamp,.signal[data-state=live] .lamp{background:var(--red);border-color:rgba(228,0,43,.35)}
+.signal[data-state=live] .lamp{animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{background:transparent}}
+@media (prefers-reduced-motion:reduce){.signal[data-state=live] .lamp{animation:none}}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0}
+.figs dt{font-size:13px;color:var(--muted)}
+.figs dd{margin:2px 0 0;font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.item{display:grid;grid-template-columns:56px minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;padding:6px;border:1px solid transparent;border-radius:3px;background:none;color:inherit;text-align:left;cursor:pointer}
+.item:hover{background:var(--soft)}
+.item.on{border-color:var(--ink)}
+.item img{width:56px;height:40px;object-fit:cover;border-radius:2px;display:block;background:var(--soft)}
+.item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.item em{font-style:normal;font-size:13px;color:var(--muted);display:block}
+.pill{font-size:13px;font-weight:700;padding:2px 8px;border-radius:2px;color:#fff;white-space:nowrap}
+.pill.bad{background:var(--red)}
+.pill.good{background:var(--green)}
+.empty{margin:0;font-size:14px;color:var(--muted)}
+.crop{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+.crop label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--muted)}
+.crop input,.crop select{width:100%;min-height:44px;padding:0 10px;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid color-mix(in srgb,var(--ink) 35%,transparent);border-radius:3px;font-variant-numeric:tabular-nums}
+.actions{display:flex;flex-wrap:wrap;gap:10px}
+.progress{height:6px;background:var(--soft)}
+.progress div{height:100%;width:0;background:var(--red);transition:width .3s linear}
+.live{padding:16px}
+.live .frame{min-height:220px}
+.live .frame img{width:auto;max-width:100%;max-height:72vh}
+.found{display:inline-block;background:var(--red);color:#fff;font-weight:700;padding:0 6px;border-radius:2px}
+.caps{border-top:1px solid var(--rule);padding:16px}
+.caps-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;margin-bottom:12px}
+.caps-head h2{margin:0;font-size:20px;font-weight:800;font-stretch:108%}
+.caps-head h2 span{color:var(--red)}
+.caps-head small{color:var(--muted);font-size:13px}
+.caps-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
+.cap{display:block;width:100%;padding:0;border:2px solid transparent;border-radius:3px;background:none;color:inherit;text-align:left;cursor:pointer}
+.cap:hover{border-color:var(--red)}
+.cap img{display:block;width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:2px;background:#000}
+.cap span{display:flex;justify-content:space-between;gap:8px;padding:6px 2px 2px;font-size:13px;font-variant-numeric:tabular-nums}
+.cap b{color:var(--red)}
+.cap em{font-style:normal;color:var(--muted)}
+.dlg-head small{display:block}
+dialog{width:min(960px,94vw);max-height:92vh;padding:0;border:0;border-radius:4px;background:var(--bg);color:var(--ink);border-top:6px solid var(--red)}
+dialog::backdrop{background:rgba(0,0,0,.7)}
+.dlg-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid var(--rule)}
+.dlg-head strong{font-size:22px;font-weight:800;font-stretch:108%}
+dialog .frame img{max-height:62vh;width:auto;max-width:100%}
+dialog .note a{color:var(--ink);font-weight:700}
+.shots .item{grid-template-columns:72px minmax(0,1fr)}
+.shots .item img{width:72px;height:40px}
+.shots a{text-decoration:none}
+@media (max-width:960px){.view{grid-template-columns:minmax(0,1fr)}.signal{border-radius:4px 4px 0 0}}
+@media (max-width:600px){.art{height:190px}.pair{grid-template-columns:minmax(0,1fr)}.prompt .btn{width:100%}.signal strong{font-size:26px}.tabs{width:100%}.tabs button{flex:1}}
+</style>
+</head>
+<body>
+<header class="head">
+  <div class="wrap">
+    <div>
+      <h1>Railway track<br>crack detection</h1>
+      <p>Check a track photo for cracks, or run track detection on inspection video.</p>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Detection mode">
+      <button role="tab" id="tab-image" aria-selected="true" aria-controls="view-image">Photo check</button>
+      <button role="tab" id="tab-video" aria-selected="false" aria-controls="view-video">Video detection</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- Photo check -->
+  <section class="view" id="view-image" role="tabpanel" aria-labelledby="tab-image">
+    <div class="stage" id="img-stage">
+      <div class="bar">
+        <div><strong id="img-name">No photo yet</strong><small id="img-meta">Drop a photo anywhere on this panel</small></div>
+        <button class="btn ghost sm" type="button" data-pick="img-file" id="img-again" hidden>Check another</button>
+      </div>
+      <div id="img-drop">
+        <svg class="art" id="img-art" aria-hidden="true"></svg>
+        <div class="prompt">
+          <div><h2>Drop a track photo here</h2><p>Or choose one from your computer. JPG, PNG or BMP.</p></div>
+          <button class="btn red" type="button" data-pick="img-file">Choose photo</button>
+        </div>
+      </div>
+      <div id="img-result" hidden>
+        <div class="pair" id="img-pair">
+          <figure><div class="frame"><img id="img-in" alt="Track photo with result"><div class="scan"></div></div><figcaption><b>Photo</b>, with the result written in the corner</figcaption></figure>
+          <figure><div class="frame dark"><img id="img-edges" alt="Edges found in the photo"><span class="wait">Checking…</span></div><figcaption id="img-cap2"><b>What was checked</b></figcaption></figure>
+        </div>
+        <p class="note" id="img-note"></p>
+      </div>
+      <p class="err" id="img-err" role="alert" hidden></p>
+      <input type="file" id="img-file" accept="image/*" hidden>
+    </div>
+
+    <aside class="panel" aria-label="Photo result">
+      <div class="signal" id="verdict" data-state="idle"><span class="lamp"></span><div><small>Result</small><strong>Waiting for a photo</strong></div></div>
+      <section>
+        <dl class="figs" id="facts">
+          <div><dt>Method</dt><dd>–</dd></div>
+          <div><dt>Rails found</dt><dd>–</dd></div>
+          <div><dt>Break</dt><dd>–</dd></div>
+        </dl>
+      </section>
+      <section>
+        <h2>Recent checks</h2>
+        <ol class="list" id="recent"></ol>
+        <p class="empty" id="recent-empty">Photos you check appear here so you can compare them.</p>
+      </section>
+    </aside>
+  </section>
+
+  <!-- Video detection -->
+  <section class="view" id="view-video" role="tabpanel" aria-labelledby="tab-video" hidden>
+    <div class="stage" id="vid-stage">
+      <div class="bar">
+        <div><strong id="vid-name">No video yet</strong><small id="vid-meta">Drop a video anywhere on this panel</small></div>
+        <button class="btn ghost sm" type="button" data-pick="vid-file" id="vid-again" hidden>Load another</button>
+      </div>
+      <div id="vid-drop">
+        <svg class="art" id="vid-art" aria-hidden="true"></svg>
+        <div class="prompt">
+          <div><h2>Drop an inspection video here</h2><p>Or choose one from your computer. MP4, AVI or MOV.</p></div>
+          <button class="btn red" type="button" data-pick="vid-file">Choose video</button>
+        </div>
+      </div>
+      <div id="vid-live" hidden>
+        <div class="progress"><div id="vid-prog"></div></div>
+        <div class="live">
+          <div class="frame dark"><img id="vid-stream" alt="Original video beside track detection"></div>
+          <figcaption><b>Left:</b> original video. The <b>green lines</b> mark the rails being checked; a break across a rail is circled and <span class="found">Crack found</span> appears. <b>Right:</b> track detection from the notebook.</figcaption>
+        </div>
+        <section class="caps" id="caps" aria-live="polite">
+          <div class="caps-head">
+            <h2>Crack images <span id="caps-count"></span></h2>
+            <small>Click one to see it large. Saved to the cracks folder, one per second of video at most.</small>
+          </div>
+          <ol class="caps-grid" id="caps-grid"></ol>
+          <p class="empty" id="caps-empty">When a break is found on a rail, a close-up from that moment of the video appears here.</p>
+        </section>
+      </div>
+      <p class="err" id="vid-err" role="alert" hidden></p>
+      <input type="file" id="vid-file" accept="video/*" hidden>
+    </div>
+
+    <aside class="panel" aria-label="Video controls">
+      <div class="signal" id="vid-signal" data-state="idle"><span class="lamp"></span><div><small>Status</small><strong>Waiting for a video</strong></div></div>
+      <section>
+        <div class="actions">
+          <button class="btn red" type="button" id="shot-btn" disabled>Take screenshot</button>
+          <button class="btn ghost" type="button" id="stop-btn" disabled>Stop</button>
+        </div>
+      </section>
+      <section>
+        <form id="crop-form">
+          <h2>Detection settings</h2>
+          <p class="empty" id="vid-size">Area in pixels of the original video. Leave it empty to choose automatically.</p>
+          <div class="crop">
+            <label for="crop-top">Top<input id="crop-top" name="top" type="number" min="0" placeholder="Auto"></label>
+            <label for="crop-left">Left<input id="crop-left" name="left" type="number" min="0" placeholder="Auto"></label>
+            <label for="crop-right">Right<input id="crop-right" name="right" type="number" min="0" placeholder="Auto"></label>
+            <label for="crop-sens">Sensitivity<select id="crop-sens" name="sensitivity"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option></select></label>
+          </div>
+          <p class="empty">The area must contain both rails. Higher sensitivity finds fainter breaks but may raise false alarms.</p>
+          <p><button class="btn ghost" type="submit" id="crop-apply" disabled>Restart with these settings</button></p>
+        </form>
+      </section>
+      <section>
+        <h2>Screenshots</h2>
+        <ul class="list shots" id="shots"></ul>
+        <p class="empty" id="shots-empty">Saved to the screenshots folder in the project.</p>
+      </section>
+    </aside>
+  </section>
+</main>
+
+<dialog id="cap-dialog" aria-labelledby="dlg-title">
+  <div class="dlg-head">
+    <div><small id="dlg-sub" class="empty"></small><strong id="dlg-title">Crack found</strong></div>
+    <button class="btn ghost sm" type="button" id="dlg-close">Close</button>
+  </div>
+  <div class="pair">
+    <figure><div class="frame"><img id="dlg-photo" alt="Track area from the video where the crack was found"></div><figcaption><b>Track area</b> at this moment, the break circled in red</figcaption></figure>
+    <figure><div class="frame dark"><img id="dlg-closeup" alt="Close-up of the rail where the break was found"></div><figcaption><b>Close-up</b> of the rail at the circled spot</figcaption></figure>
+  </div>
+  <p class="note">Saved as <a id="dlg-download" download></a> in the cracks folder.</p>
+</dialog>
+
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const fmtPct = (v) => (v >= 10 ? v.toFixed(1) : v.toFixed(2)) + '%';
+  const fmtSize = (b) => (b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB');
+  const readJson = async (res) => { try { return await res.json(); } catch { return { error: `Server error (${res.status}).` }; } };
+  const showErr = (id, msg) => { $(id).textContent = msg; $(id).hidden = !msg; };
+  const setSignal = (el, state, kicker, text) => {
+    el.dataset.state = state;
+    el.querySelector('small').textContent = kicker;
+    el.querySelector('strong').textContent = text;
+  };
+
+  /* Track drawing for the empty states */
+  function drawTrack(svg, mode) {
+    const W = svg.clientWidth, H = svg.clientHeight;
+    if (!W || !H) return;
+    const vx = W / 2, vy = -H * 0.7, span = H - vy;
+    const at = (half, y) => half * (y - vy) / span;
+    const gauge = Math.min(W * 0.24, H * 0.6), railW = gauge * 0.085, ballast = gauge * 1.9;
+    let seed = 11;
+    const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    const pts = (a) => a.map((p) => p.map((n) => n.toFixed(1)).join(',')).join(' ');
+    let s = `<rect width="${W}" height="${H}" fill="var(--ground)"/>`;
+    s += `<polygon points="${pts([[vx - at(ballast, 0), 0], [vx + at(ballast, 0), 0], [vx + ballast, H], [vx - ballast, H]])}" fill="var(--ballast)"/>`;
+    for (let i = 0; i < 420; i++) {
+      const y = rnd() * H, k = (y - vy) / span, x = vx + (rnd() * 2 - 1) * ballast * k;
+      s += `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${((2 + rnd() * 3) * k).toFixed(1)}" ry="${((1.4 + rnd() * 2) * k).toFixed(1)}" fill="var(--stone)" opacity="${(0.35 + rnd() * 0.5).toFixed(2)}"/>`;
+    }
+    const len = gauge * 1.45;
+    for (let d = 1; vy + span / d > -10; d += 0.11) {
+      const y1 = vy + span / d, y2 = vy + span / (d + 0.045), y0 = y1 + (y1 - y2) * 0.35;
+      s += `<polygon points="${pts([[vx - at(len, y1), y1], [vx + at(len, y1), y1], [vx + at(len, y0), y0], [vx - at(len, y0), y0]])}" fill="var(--sleeper)"/>`;
+      s += `<polygon points="${pts([[vx - at(len, y2), y2], [vx + at(len, y2), y2], [vx + at(len, y1), y1], [vx - at(len, y1), y1]])}" fill="var(--sleeper-top)"/>`;
+    }
+    for (const side of [-1, 1]) {
+      const edge = (off, y) => vx + side * at(gauge + off, y);
+      s += `<polygon points="${pts([[edge(-railW / 2, 0), 0], [edge(railW / 2, 0), 0], [edge(railW / 2, H), H], [edge(-railW / 2, H), H]])}" fill="var(--rail)"/>`;
+      s += `<polygon points="${pts([[edge(-railW / 2, 0), 0], [edge(-railW * 0.05, 0), 0], [edge(-railW * 0.05, H), H], [edge(-railW / 2, H), H]])}" fill="var(--rail-top)"/>`;
+    }
+    if (mode === 'crack') {
+      const y = H * 0.74, x0 = vx + at(gauge - railW * 0.6, y), x1 = vx + at(gauge + railW * 0.6, y);
+      const crack = [];
+      for (let i = 0; i <= 6; i++) crack.push([x0 + (x1 - x0) * i / 6, y + (i % 2 ? -1 : 1) * (4 + rnd() * 5)]);
+      s += `<polyline points="${pts(crack)}" fill="none" stroke="var(--red)" stroke-width="3" stroke-linejoin="round"/>`;
+      s += `<rect x="${(x0 - 16).toFixed(1)}" y="${(y - 26).toFixed(1)}" width="${(x1 - x0 + 32).toFixed(1)}" height="52" rx="2" fill="none" stroke="var(--red)" stroke-width="2.5"/>`;
+    } else {
+      const y = H * 0.32, half = at(gauge * 1.3, y);
+      s += `<rect x="${(vx - half).toFixed(1)}" y="${y.toFixed(1)}" width="${(half * 2).toFixed(1)}" height="${(H - y + 4).toFixed(1)}" fill="var(--red)" fill-opacity=".07" stroke="var(--red)" stroke-width="3"/>`;
+    }
+    svg.innerHTML = s;
+  }
+  const arts = [[$('img-art'), 'crack'], [$('vid-art'), 'area']];
+  const drawArts = () => arts.forEach(([svg, mode]) => drawTrack(svg, mode));
+  const artObserver = new ResizeObserver(drawArts);
+  arts.forEach(([svg]) => artObserver.observe(svg));
+
+  /* Tabs */
+  const tabs = document.querySelectorAll('[role=tab]');
+  tabs.forEach((tab) => tab.addEventListener('click', () => {
+    tabs.forEach((t) => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', on);
+      $(t.getAttribute('aria-controls')).hidden = !on;
+    });
+  }));
+
+  /* File pickers and drag and drop */
+  document.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => $(b.dataset.pick).click()));
+  function wireDrop(zone, input, onFile) {
+    zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
+    zone.addEventListener('dragleave', (e) => { if (!zone.contains(e.relatedTarget)) zone.classList.remove('over'); });
+    zone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      zone.classList.remove('over');
+      const f = e.dataTransfer.files[0];
+      if (f) onFile(f);
+    });
+    input.addEventListener('change', () => { const f = input.files[0]; input.value = ''; if (f) onFile(f); });
+  }
+
+  /* Photo check */
+  const recent = [];
+  let imgBusy = false;
+  let shownItem = null;
+
+  function showResult(item) {
+    shownItem = item;
+    $('img-name').textContent = item.name;
+    $('img-meta').textContent = fmtSize(item.size);
+    $('img-drop').hidden = true; $('img-result').hidden = false; $('img-again').hidden = false;
+    $('img-in').src = item.annotated;
+    $('img-edges').src = item.mask;
+    setSignal($('verdict'), item.cracked ? 'bad' : 'good', 'Result', item.cracked ? 'Cracked' : 'Not cracked');
+
+    // Which method was used, and what the second picture shows
+    const cap = $('img-cap2');
+    const bold = document.createElement('b');
+    let rest;
+    if (item.method === 'rails') {
+      bold.textContent = item.cracked ? 'Close-up' : 'Track area checked';
+      rest = item.cracked ? ` of the break on the ${item.side} rail` : ', green lines mark the rails';
+      $('img-note').textContent = 'Track photo: the two rails (green) were found and checked for a dark break across them. Sleepers and ballast are ignored.';
+    } else {
+      bold.textContent = 'Edges found';
+      rest = ', white pixels count towards the ratio';
+      $('img-note').textContent = `No rails were found, so the photo was treated as a close-up and checked with the notebook's edge method (cracked above ${item.threshold}% edge pixels).`;
+    }
+    cap.replaceChildren(bold, rest);
+
+    $('facts').replaceChildren(...item.facts.map(([label, value]) => {
+      const div = document.createElement('div');
+      const dt = document.createElement('dt'); dt.textContent = label;
+      const dd = document.createElement('dd'); dd.textContent = value;
+      div.append(dt, dd);
+      return div;
+    }));
+    renderRecent();
+  }
+
+  function renderRecent() {
+    const list = $('recent');
+    list.replaceChildren(...recent.map((item) => {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'item' + (item === shownItem ? ' on' : '');
+      const img = document.createElement('img'); img.src = item.annotated; img.alt = '';
+      const text = document.createElement('span'); text.textContent = item.name;
+      const sub = document.createElement('em');
+      sub.textContent = item.method === 'rails' ? 'Rail check' : fmtPct(item.ratio) + ' edge ratio';
+      text.append(sub);
+      const pill = document.createElement('span'); pill.className = 'pill ' + (item.cracked ? 'bad' : 'good'); pill.textContent = item.cracked ? 'Cracked' : 'OK';
+      b.append(img, text, pill);
+      b.addEventListener('click', () => showResult(item));
+      li.append(b);
+      return li;
+    }));
+    $('recent-empty').hidden = recent.length > 0;
+  }
+
+  async function checkPhoto(file) {
+    if (imgBusy) return;
+    imgBusy = true;
+    showErr('img-err', '');
+    const url = URL.createObjectURL(file);
+    $('img-name').textContent = file.name; $('img-meta').textContent = fmtSize(file.size);
+    $('img-drop').hidden = true; $('img-result').hidden = false;
+    $('img-in').src = url; $('img-edges').removeAttribute('src');
+    $('img-pair').classList.add('busy');
+    setSignal($('verdict'), 'busy', 'Checking', 'Checking…');
+    try {
+      const fd = new FormData(); fd.append('image', file);
+      const res = await fetch('/image/detect', { method: 'POST', body: fd });
+      const data = await readJson(res);
+      if (!res.ok) throw new Error(data.error || 'Something went wrong.');
+      const item = { name: file.name, size: file.size, ...data };
+      recent.unshift(item);
+      if (recent.length > 6) recent.pop();
+      showResult(item);
+    } catch (err) {
+      showErr('img-err', err.message);
+      if (shownItem) { showResult(shownItem); }
+      else {
+        $('img-result').hidden = true; $('img-drop').hidden = false;
+        $('img-name').textContent = 'No photo yet'; $('img-meta').textContent = 'Drop a photo anywhere on this panel';
+        setSignal($('verdict'), 'idle', 'Result', 'Waiting for a photo');
+      }
+    } finally {
+      $('img-pair').classList.remove('busy');
+      URL.revokeObjectURL(url);
+      imgBusy = false;
+    }
+  }
+  wireDrop($('img-stage'), $('img-file'), checkPhoto);
+
+  /* Video detection */
+  let vid = null, total = 0, poll = null, stopped = false, running = false;
+  const stopPoll = () => { if (poll) clearInterval(poll); poll = null; };
+
+  function applyCrop(d) {
+    $('crop-top').value = d.top; $('crop-left').value = d.left; $('crop-right').value = d.right;
+    $('crop-sens').value = d.sensitivity;
+    $('vid-size').textContent = `This video is ${d.width} × ${d.height} px. The area is in pixels of the original.`;
+    showErr('vid-err', d.warning || '');
+  }
+
+  /* Crack images found in the video */
+  let capsShown = 0, crackUntil = 0;
+  const railName = (side) => (side === 'left' ? 'Left rail' : side === 'right' ? 'Right rail' : 'Rail');
+  const fmtTime = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+
+  function resetCaptures() {
+    capsShown = 0;
+    $('caps-grid').replaceChildren();
+    $('caps-count').textContent = '';
+    $('caps-empty').hidden = false;
+  }
+
+  function renderCaptures(list) {
+    if (!Array.isArray(list)) return;
+    for (const c of list.slice(capsShown)) {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'cap';
+      const img = document.createElement('img');
+      img.src = c.closeup; img.alt = `Close-up of the ${railName(c.side).toLowerCase()} at ${fmtTime(c.t)}`;
+      const meta = document.createElement('span');
+      const when = document.createElement('b'); when.textContent = fmtTime(c.t);
+      const rail = document.createElement('em'); rail.textContent = railName(c.side);
+      meta.append(when, rail);
+      b.append(img, meta);
+      b.addEventListener('click', () => openCapture(c));
+      li.append(b);
+      $('caps-grid').append(li);
+    }
+    capsShown = Math.max(capsShown, list.length);
+    $('caps-count').textContent = list.length ? `(${list.length})` : '';
+    $('caps-empty').hidden = list.length > 0;
+  }
+
+  function openCapture(c) {
+    $('dlg-title').textContent = `Crack found at ${fmtTime(c.t)}`;
+    $('dlg-sub').textContent = railName(c.side);
+    $('dlg-photo').src = c.photo;
+    $('dlg-closeup').src = c.closeup;
+    $('dlg-download').href = c.photo;
+    $('dlg-download').textContent = c.name;
+    $('cap-dialog').showModal();
+  }
+  $('dlg-close').addEventListener('click', () => $('cap-dialog').close());
+  $('cap-dialog').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
+  function playStream() {
+    stopped = false; running = true; crackUntil = 0;
+    resetCaptures();
+    $('vid-prog').style.width = '0';
+    $('vid-stream').src = `/video/stream/${vid}?t=${Date.now()}`;
+    setSignal($('vid-signal'), 'live', 'Starting', 'Checking…');
+    $('shot-btn').disabled = false; $('stop-btn').disabled = false; $('crop-apply').disabled = false;
+    stopPoll();
+    poll = setInterval(async () => {
+      const s = await readJson(await fetch(`/video/status/${vid}`));
+      if (s.error) return;
+      const before = capsShown;
+      renderCaptures(s.captures);
+      // A break passes in a moment, so keep the alert up for a couple of seconds.
+      if (s.crack || capsShown > before) crackUntil = Date.now() + 2500;
+      $('vid-prog').style.width = (s.total ? Math.min(100, s.frames / s.total * 100) : 0) + '%';
+      const where = s.total ? `Frame ${s.frames} of ${s.total}` : `Frame ${s.frames}`;
+      if (s.finished) {
+        stopPoll(); running = false;
+        $('stop-btn').disabled = true;
+        const how = stopped ? `Stopped at frame ${s.frames}` : 'Finished';
+        const n = (s.captures || []).length;
+        if (s.hits > 0) setSignal($('vid-signal'), 'bad', `${how}, ${n} crack image${n === 1 ? '' : 's'}`, 'Crack found');
+        else setSignal($('vid-signal'), 'good', `${how}, both rails checked`, 'No crack found');
+      } else if (Date.now() < crackUntil) {
+        setSignal($('vid-signal'), 'bad', where, 'Crack found');
+      } else if (!s.found) {
+        setSignal($('vid-signal'), 'live', where, s.checked ? 'Looking for rails…' : 'Checking…');
+      } else {
+        setSignal($('vid-signal'), 'live', where, 'No crack');
+      }
+    }, 500);
+  }
+
+  async function loadVideo(file) {
+    stopPoll();
+    if (vid && running) fetch(`/video/stop/${vid}`, { method: 'POST' });
+    showErr('vid-err', '');
+    $('vid-name').textContent = file.name; $('vid-meta').textContent = fmtSize(file.size);
+    setSignal($('vid-signal'), 'busy', 'Status', 'Uploading…');
+    try {
+      const fd = new FormData($('crop-form')); fd.append('video', file);
+      const res = await fetch('/video/upload', { method: 'POST', body: fd });
+      const data = await readJson(res);
+      if (!res.ok) throw new Error(data.error || 'Something went wrong.');
+      vid = data.id; total = data.total;
+      applyCrop(data);
+      $('vid-drop').hidden = true; $('vid-live').hidden = false; $('vid-again').hidden = false;
+      playStream();
+    } catch (err) {
+      showErr('vid-err', err.message);
+      setSignal($('vid-signal'), 'idle', 'Status', vid ? 'Ready' : 'Waiting for a video');
+      if (!vid) { $('vid-name').textContent = 'No video yet'; $('vid-meta').textContent = 'Drop a video anywhere on this panel'; }
+    }
+  }
+  wireDrop($('vid-stage'), $('vid-file'), loadVideo);
+
+  $('crop-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!vid) return;
+    const res = await fetch(`/video/crop/${vid}`, { method: 'POST', body: new FormData(e.target) });
+    const data = await readJson(res);
+    if (!res.ok) { showErr('vid-err', data.error || 'Could not change the area.'); return; }
+    applyCrop(data);
+    playStream();
+  });
+
+  $('stop-btn').addEventListener('click', () => {
+    if (!vid) return;
+    stopped = true;
+    $('stop-btn').disabled = true;
+    fetch(`/video/stop/${vid}`, { method: 'POST' });
+  });
+
+  $('shot-btn').addEventListener('click', async () => {
+    if (!vid) return;
+    const res = await fetch(`/video/screenshot/${vid}`, { method: 'POST' });
+    const data = await readJson(res);
+    if (!res.ok) { showErr('vid-err', data.error || 'Could not take a screenshot.'); return; }
+    const li = document.createElement('li');
+    const a = document.createElement('a');
+    a.className = 'item'; a.href = data.url; a.download = data.name;
+    const img = document.createElement('img'); img.src = data.url; img.alt = '';
+    const text = document.createElement('span'); text.textContent = data.name;
+    const sub = document.createElement('em'); sub.textContent = 'Saved ' + new Date().toLocaleTimeString() + ', click to download'; text.append(sub);
+    a.append(img, text); li.append(a);
+    $('shots').prepend(li);
+    $('shots-empty').hidden = true;
+  });
+}
+</script>
+</body>
+</html>
